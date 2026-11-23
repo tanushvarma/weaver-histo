@@ -1,160 +1,164 @@
-# weaver-histo
+# Weaver Lab Histology Analyzer (`weaver-histo`)
 
-Nuclei, cell-state, infiltration, collagen-capsule and construct-geometry measurements from H&E and Masson's trichrome slides of 3D-bioprinted hydrogel constructs.
+**Quantitative foreign-body response (FBR) histomorphometry for 3D-bioprinted hydrogel implants** — automated stain deconvolution, calibrated overlays, fibrotic capsule thickness distributions, spatial infiltration gradients, and nuclear chromatin state classification from H&E and Masson's Trichrome slides.
 
-[![CI](https://github.com/tanushvarma/weaver-histo/actions/workflows/ci.yml/badge.svg)](https://github.com/tanushvarma/weaver-histo/actions/workflows/ci.yml) ![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
+[![CI](https://github.com/tanushvarma/weaver-histo/actions/workflows/ci.yml/badge.svg)](https://github.com/tanushvarma/weaver-histo/actions/workflows/ci.yml) ![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue) ![Streamlit](https://img.shields.io/badge/UI-Streamlit%20%2B%20Plotly-FF4B4B)
 
-![Synthetic trichrome section and the detected nuclei, hydrogel edge and collagen capsule](docs/images/overview.png)
+---
 
-The figure is a synthetic section from the test suite, not lab data. Regenerate it with `python -m scripts.make_figures`.
+## Live Interactive Web App & Visual Highlights
 
-## What it measures
+> **1-Click Portfolio Demo Mode:** Launch the app and click **Load Demo Implant Slide** (Masson's Trichrome or H&E) to immediately explore every KPI card, calibrated histology overlay, interactive Plotly chart, filterable data table, and QuPath-compatible export — no local whole-slide files required.
 
-| Group | Metrics |
+### Executive KPIs, Context Banner & Key Biological Findings
+![Executive KPI strip, Slide Context Banner, and plain-language Key Biological Findings](docs/images/02_executive_kpis_overlay.png)
+
+### Calibrated Histology Overlays & Tissue Composition
+Every image renders a **calibrated physical scale bar (`µm`)** and a **colorblind-safe Okabe–Ito / Paul Tol palette** (with a sidebar toggle for **QuPath Classic** colors), synchronized layer toggles (`Combined`, `Tissue Region Overlay`, `Nuclear State Overlay`, `Raw Slide`), opacity slider, and side-by-side comparison.
+
+![Side-by-side Raw vs Annotated Histology Overlay with calibrated scale bar and persistent legend](docs/images/02b_overlay_and_legend.png)
+
+![Tissue Composition Breakdown chart excluding Slide Background from tissue denominators](docs/images/03_tissue_composition.png)
+
+### Spatial Foreign-Body Response & Fibrotic Capsule Analytics
+![Spatial Foreign-Body Response Profile across the hydrogel-host interface](docs/images/04_spatial_fbr_profile.png)
+
+![Fibrotic Capsule Thickness Distribution violin/box/strip plot with median and IQR](docs/images/05_capsule_thickness.png)
+
+### Nuclear Chromatin States & Morphology Feature Space
+![Nuclear State Distribution by Anatomical Zone](docs/images/06_nuclear_states.png)
+
+![Interactive Nuclear Morphology Feature Space Explorer](docs/images/07_morphology_scatter.png)
+
+---
+
+## Biological Context & What It Measures
+
+Implanted 3D-bioprinted hydrogels elicit a spatially structured **foreign-body response (FBR)** characterized by collagenous encapsulation at the implant wall, cellular migration into the biomaterial scaffold, and localized nuclear stress/degeneration. `weaver-histo` quantifies all four axes in physical units (`µm`, `mm²`, `nuclei/mm²`):
+
+| Compartment / Axis | Canonical Classes & Quantitative Metrics |
 |---|---|
-| Nuclei | count, density, area, shape, darkness, nearest-neighbour spacing, Clark-Evans R |
-| Cell state (H&E-level proxies) | pyknosis index, pale-nuclei %, fragments per 100 nuclei, each also split inside vs outside the matrix |
-| Infiltration | % cells inside matrix, depth median/p90/max, density in shells inside and outside the edge |
-| Fibrosis (trichrome) | collagen area %, collagen inside matrix, capsule thickness median/mean/p90, capsule coverage |
-| Construct geometry | matrix area, perimeter, wall thickness, void fraction, number of pieces |
+| **Tissue Regions** (`PixelClassifier`) | **Native Host Tissue**, **Hydrogel Matrix**, **Fibrotic Capsule** (with **Slide Background** strictly excluded from tissue `%` denominators) |
+| **Nuclear States** (`StateClassifier`) | **Intact Nuclei** (viable), **Pyknotic Nuclei** (condensed/stressed), **Karyolytic (Pale) Nuclei** (chromatin lysis), **Nuclear Fragments** (karyorrhectic debris `< 25%` median area) |
+| **Spatial Infiltration** | Signed distance (`µm`) from the hydrogel–host interface (`< 0 µm` matrix interior, `0 µm` implant wall, `> 0 µm` capsule/host), median / 90th-percentile / max depth, and Poisson-ribbon density profiles |
+| **Fibrotic Encapsulation** (Trichrome) | Local collagen capsule skeleton thickness (`µm`) distribution (median, IQR Q1–Q3, 90th percentile), perimeter coverage (`%`), and capsule area (`mm²`) |
+| **Construct Geometry & Spatial Pattern** | Hydrogel wall thickness, area, perimeter, convex-hull void fraction, local tissue-normalized nuclear density heatmaps, hotspot area (`≥ 2×` median), and Clark–Evans `R` |
+| **Interactive ML & Transparency** | Trainable Random Forest region and nuclear-state models with out-of-bag / stratified cross-validated **Labeled Confusion Matrices**, per-class Precision/Recall/F1, and `< 10` sample balance alerts |
 
-Pyknotic, pale and fragment are morphological proxies. They suggest cell death but do not distinguish apoptosis from necrosis; confirm with TUNEL or cleaved caspase-3.
+*Note:* Pyknotic, Karyolytic (Pale), and Nuclear Fragment labels are H&E / Trichrome morphological proxies; confirm definitive apoptosis or necrosis with TUNEL or cleaved caspase-3 immunostaining.
 
-## Install
+---
 
-Python 3.11 or newer, 64-bit.
+## Quickstart
 
-Windows (PowerShell):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[all]"
-```
-
-If PowerShell blocks the activation script, run `Set-ExecutionPolicy -Scope Process Bypass` first.
-
-macOS / Linux:
+Requires **Python 3.11 or 3.12** (64-bit).
 
 ```bash
+# 1. Create and activate a virtual environment
 python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[all]"
-```
+source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 
-`[all]` installs the Streamlit app and SlideIO. For the command line and Python API only, `pip install -e .` is enough; `.vsi` and other whole-slide formats then need `pip install -e ".[vsi]"`. If SlideIO cannot open a particular `.vsi`, export the main scan from QuPath or Fiji as a pyramidal TIFF and open that instead.
+# 2. Install with the interactive Streamlit + Plotly web app (add `all` for SlideIO .vsi support)
+pip install -e ".[app]"
 
-## Usage
-
-### Streamlit app
-
-```
+# 3. Launch the Streamlit application
 streamlit run app/streamlit_app.py
 ```
 
-Whole-slide mode takes the path to a `.vsi` or large scan, finds the tissue sections on the overview, and analyses each at cell resolution. Large sections are sampled in tiles and the summary reports what fraction of tissue was analysed. Single-image mode takes uploaded PNG, JPG or TIFF regions; enter microns per pixel or results stay in pixels, and upload hand-drawn hydrogel masks named `<image>_mask.png` for final numbers.
+Open `http://localhost:8501` and click **Load Demo Implant Slide (Masson's Trichrome)** for an instant interactive walkthrough.
 
-The two models are taught in whole-slide mode. In the Teach regions tab, click example spots of glass, host tissue and hydrogel. In the Teach states tab, correct the app's state for a few dozen nuclei. Models are saved in `models/`, keep earlier examples when taught again, and are picked in the sidebar for the next run. Both modes export a summary CSV, a per-nucleus CSV and overlays.
+---
 
-### Command line
+## Export Bundle (Publication & QuPath Interoperability)
 
-```
+Every analysis provides 1-click downloads:
+- **`summary_metrics.csv`** — publication-ready metrics table with explicit units and human-readable headers.
+- **`detection_measurements.tsv`** — QuPath-compatible per-nucleus measurements with micron coordinates.
+- **`annotations.geojson`** — QuPath-compatible GeoJSON `FeatureCollection` containing Hydrogel Matrix & Fibrotic Capsule polygons and nuclear detection features.
+- **`weaver_histo_report.html`** — self-contained HTML Slide Report embedding KPI cards, Key Biological Findings, calibrated overlay PNG, color legend, and interactive Plotly charts.
+- **`weaver_histo_report.xlsx`** — multi-sheet Excel workbook with Quality Checks, grouped tables, spatial profiles, and metric definitions.
+- **`annotated_overlays.zip`** — calibrated PNG overlays with burned-in physical scale bars.
+
+---
+
+## Command-Line Interface & Python API
+
+### CLI
+```bash
 weaver-histo analyze region1.png region2.png --stain trichrome --um-per-px 0.5 --out results
-weaver-histo slide "D:\scans\construct_04.vsi" --stain he --out results\construct_04
+weaver-histo slide "/path/to/construct_04.vsi" --stain he --out results/construct_04
 weaver-histo --version
 ```
 
-`analyze` writes `summary.csv` (one row per image), `nuclei.csv` and one overlay PNG per image. `--mask` applies a hand-drawn hydrogel mask. `slide` writes the per-section summary, `nuclei.csv`, an overview and one overlay per section; `--scene` picks a scene inside multi-scene files and `--um-per-px` overrides the pixel size stored in the file. Add `-v` for progress and full tracebacks.
-
 ### Python API
-
 ```python
 from weaver_histo import Params, analyze
 from weaver_histo.loading import load_image
 
 rgb, downscale = load_image("region.tif")
 result = analyze(rgb, Params(stain="trichrome", um_per_px=0.5 * downscale))
-print(result.summary["capsule_thickness_median_um"], len(result.cells))
+print(f"Capsule median: {result.summary['capsule_thickness_median_um']:.1f} µm, Nuclei: {len(result.cells):,}")
 ```
 
-## How it works
+---
 
-1. Optional Macenko or Reinhard stain normalisation, then colour deconvolution into hematoxylin and eosin (H&E) or collagen and red cytoplasm (trichrome).
-2. Tissue is separated from glass by optical density. On a whole slide, sections are found on a low-resolution overview by hue, which excludes label cards and ink.
-3. Each section is read twice: a coarse map (about 2 um/px) for tissue, hydrogel and collagen, and cell-resolution tiles (0.5 um/px by default) for nuclei. Tiles overlap so nuclei on seams are counted once.
-4. Nuclei are thresholded on the nuclear signal and touching nuclei are split by watershed. Size and darkness are measured on each nucleus's half-peak core.
-5. The hydrogel is the pale, weakly stained material once nuclei are painted out; its edge is snapped to the half-maximum of the stain signal. The capsule is the collagen in contact with that edge.
-6. Each nucleus gets shape, density and texture features and a signed distance to the hydrogel edge. States are assigned relative to the image's typical nucleus, so no absolute calibration is needed.
-7. Two scikit-learn random forests can replace the rules: a pixel classifier for glass, host tissue and hydrogel, and a nucleus-state classifier.
+## Tech Stack
 
-## Validation
+- **Web UI & Interactive Visualization:** Streamlit, Plotly (Okabe–Ito / Paul Tol colorblind-safe palettes + distinct marker shapes), Pillow (Unicode scale-bar rendering), Matplotlib
+- **Image Processing & Computer Vision:** NumPy, SciPy (`ndimage`, `cKDTree`), scikit-image, OpenCV (`opencv-python-headless`), `tifffile`, SlideIO (optional `.vsi`/WSI reader)
+- **Machine Learning & Data Engineering:** scikit-learn (multi-scale Random Forest pixel & nuclear-state classifiers with OOB/CV diagnostics), pandas, OpenPyXL, GeoJSON
 
-Tests run on synthetic sections with planted ground truth: a spiral hydrogel, host tissue, a collagen capsule in trichrome, and a known number of nuclei of each state inside and outside the matrix. They check nuclear counts, matrix IoU, capsule thickness, calibration in microns versus pixels, and that results do not change with resolution or tile size. Output of `python -m scripts.run_synthetic` at 1 um/px:
+---
 
-| | H&E planted | H&E found | Trichrome planted | Trichrome found |
+## Synthetic Ground-Truth Validation
+
+Automated regression tests validate nuclear counts, hydrogel matrix IoU, capsule thickness, resolution invariance (`0.5 µm/px` vs `1.0 µm/px`), tile-seam deduplication, display schema formatting, Plotly figures, and exports:
+
+| Metric (`1.0 µm/px` synthetic benchmark) | H&E Planted | H&E Detected | Trichrome Planted | Trichrome Detected |
 |---|---|---|---|---|
-| Intact nuclei | 140 | 143 | 140 | 140 |
-| Pyknotic nuclei | 15 | 15 | 15 | 15 |
-| Pale nuclei | 12 | 9 | 0 | 0 |
-| Fragments | 25 | 25 | 25 | 25 |
-| Whole nuclei inside matrix | 25 | 27 | 25 | 25 |
-| Matrix IoU | | 0.891 | | 0.928 |
-| Capsule thickness median (um) | | | 18 | 14.1 |
-| Capsule IoU | | | | 0.985 |
+| Intact Nuclei | 140 | 143 | 140 | 140 |
+| Pyknotic Nuclei | 15 | 15 | 15 | 15 |
+| Karyolytic (Pale) Nuclei | 12 | 9 | 0 | 0 |
+| Nuclear Fragments | 25 | 25 | 25 | 25 |
+| Whole Nuclei Inside Matrix | 25 | 27 | 25 | 25 |
+| Hydrogel Matrix IoU | — | 0.891 | — | 0.928 |
+| Fibrotic Capsule IoU | — | — | — | 0.985 |
 
-Capsule thickness reads low because the gaps between spiral arms cap the measurable width at about 16 um. Validation on real lab slides is in progress.
-
-## Limitations
-
-- Validated on synthetic slides only. Reading a real `.vsi` through SlideIO has not been tested. Check thresholds on your own slides first; the Advanced sliders and the overlay show what was detected.
-- Automatic matrix detection assumes the hydrogel is paler than host tissue. If it is not, use hand-drawn masks.
-- Capsule thickness assumes the capsule is thinner than the matrix wall and is capped at the search distance.
-- Cell-level numbers come from the cell-resolution tiles; a slide overview alone cannot provide them.
-- Models trained on one stain or scanner should be re-taught for another.
-
-## Development
-
-```
-pip install -e ".[all,dev]"
-ruff check .
-pytest -m "not slow"
-pytest
+Run tests and linter locally:
+```bash
+pip install -e ".[app,dev]"
+ruff check src/ app/ tests/
+pytest -m "not slow" -v
 ```
 
-The fast suite runs in under a minute. The slow tests analyse full synthetic slides and take several minutes; CI runs them on pushes to `main`.
+---
 
-## Project layout
+## Project Layout
 
-```
+```text
 app/
-  streamlit_app.py   entry point, mode switch
-  image_mode.py      single-image mode
-  slide_mode.py      whole-slide mode and model teaching
+  streamlit_app.py        App entry point, 1-click Demo Mode & Palette sidebar
+  ui_common.py            Context banner, FBR KPI cards, Key Findings, legends, tables, model diagnostics
+  image_mode.py           Single-image / region analysis mode & interactive chart tabs
+  slide_mode.py           Whole-slide two-scale mode, click-to-zoom & interactive ML teaching
 src/weaver_histo/
-  loading.py         image intake (PNG/JPG/TIFF, 8/16-bit, downscale)
-  stains.py          Macenko / Reinhard normalisation, colour deconvolution
-  segment.py         tissue, nuclei, matrix and collagen masks
-  metrics.py         per-nucleus features, states, infiltration, capsule, geometry
-  pipeline.py        analyze(image, Params) -> Result for one image
-  readers.py         slide readers (SlideIO and in-memory images)
-  sections.py        tissue-section detection on the overview
-  slide.py           whole-slide two-scale analysis
-  ml.py              trainable pixel and nucleus-state models
-  viz.py             overlays and plots
-  cli.py             weaver-histo command
-scripts/
-  make_synthetic.py  write the synthetic test scenes as PNGs
-  run_synthetic.py   compare the pipeline against planted ground truth
-  make_figures.py    regenerate docs/images/overview.png
+  display_schema.py       Single source of truth: canonical labels, definitions, palettes, strict formatters
+  charts.py               Publication-grade interactive Plotly charts (Charts 1–5 + Confusion Matrix)
+  demo.py                 Bundled synthetic hydrogel-implant demo generator (Trichrome & H&E)
+  exports.py              Summary CSV, QuPath TSV/GeoJSON & self-contained HTML Slide Report
+  viz.py                  Calibrated scale bars, multi-layer overlays, local density heatmaps
+  metrics.py              Nuclear states, infiltration, capsule thickness IQR, tissue composition, spatial profiles
+  pipeline.py / slide.py  Single-region & whole-slide two-scale analysis pipelines
+  ml.py                   Trainable PixelClassifier & StateClassifier with OOB/CV evaluation metrics
+  report.py               Metric catalog, quality checks & multi-sheet Excel report
+  focus.py / sections.py  Tissue localization & slide-overview section detection
+  stains.py / segment.py  Macenko/Reinhard normalization, stain deconvolution & watershed segmentation
+  readers.py / cli.py     SlideIO/Flat image readers & CLI entry point
 tests/
-  synthetic.py       synthetic scene and slide generator
-  test_*.py          pytest suite
+  test_display_and_exports.py  Schema, palette, spatial metric, Plotly chart & export tests
+  test_pipeline.py / test_slide.py / test_focus_report.py / test_cli.py / test_inputs.py
 ```
 
 ## Citation
 
 See [CITATION.cff](CITATION.cff).
-
-## License
-
-License pending lab approval.

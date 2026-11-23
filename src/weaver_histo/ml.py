@@ -182,6 +182,52 @@ class PixelClassifier:
         self.oob_accuracy_ = float(self.model.oob_score_)
         return self
 
+    def evaluation_metrics(self) -> dict | None:
+        """Return OOB confusion matrix, per-class precision/recall/F1, and training sample counts."""
+        if not self.is_trained or self.y_train is None:
+            return None
+        from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
+
+        # Count training pixels per class key
+        counts = {name: int((self.y_train == (idx + 1)).sum()) for idx, name in enumerate(self.classes)}
+        present_nums = [int(c) for c in self.model.classes_]
+        present_names = [self.classes[c - 1] for c in present_nums]
+        oob_probs = getattr(self.model, "oob_decision_function_", None)
+        if oob_probs is None or len(oob_probs) != len(self.y_train):
+            return {
+                "classes": present_names,
+                "confusion_matrix": None,
+                "per_class": [],
+                "overall_accuracy": self.oob_accuracy_,
+                "class_counts": counts,
+                "low_sample_classes": [k for k, v in counts.items() if 0 < v < 10],
+                "evaluation_method": "Out-of-Bag (OOB)",
+            }
+        valid = np.isfinite(oob_probs).all(axis=1)
+        y_true = self.y_train[valid]
+        y_pred = np.asarray(present_nums)[oob_probs[valid].argmax(axis=1)]
+        cm = confusion_matrix(y_true, y_pred, labels=present_nums)
+        prec, rec, f1, sup = precision_recall_fscore_support(y_true, y_pred, labels=present_nums, zero_division=0)
+        per_class = [
+            {
+                "class": name,
+                "precision": float(p),
+                "recall": float(r),
+                "f1": float(f),
+                "support": int(s),
+            }
+            for name, p, r, f, s in zip(present_names, prec, rec, f1, sup, strict=True)
+        ]
+        return {
+            "classes": present_names,
+            "confusion_matrix": cm,
+            "per_class": per_class,
+            "overall_accuracy": float((y_true == y_pred).mean()) if len(y_true) else self.oob_accuracy_,
+            "class_counts": counts,
+            "low_sample_classes": [k for k, v in counts.items() if 0 < v < 10],
+            "evaluation_method": "Out-of-Bag (OOB)",
+        }
+
     def predict(self, rgb: np.ndarray, stride: int | None = None) -> np.ndarray:
         """Class number (1..K) for every pixel. stride>1 predicts on a grid and fills in."""
         if not self.is_trained:
@@ -247,8 +293,8 @@ def state_features(cells: pd.DataFrame) -> pd.DataFrame:
     c = cells
     eps = 1e-6
     # works on the internal pixel table and on the exported micron table alike (only a ratio is used)
-    core = c["core_area_px"] if "core_area_px" in c else c["core_area_um2"]
-    area = c["area_px"] if "area_px" in c else c["area_um2"]
+    core = c[next(k for k in ("core_area_px", "core_area_um2", "core_area_px2") if k in c)]
+    area = c[next(k for k in ("area_px", "area_um2", "area_px2") if k in c)]
     return pd.DataFrame(
         {
             "rel_area": c["rel_area"].to_numpy(float),
@@ -308,6 +354,47 @@ class StateClassifier:
             self.cv_accuracy_ = None
         self.model.fit(X, y)
         return self
+
+    def evaluation_metrics(self, seed: int = 0) -> dict | None:
+        """Return cross-validated confusion matrix, per-class P/R/F1, and sample counts."""
+        if not self.is_trained or self.train_X is None or self.train_y is None:
+            return None
+        from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
+        from sklearn.model_selection import StratifiedKFold, cross_val_predict
+
+        classes, raw_counts = np.unique(self.train_y, return_counts=True)
+        class_list = [str(c) for c in classes]
+        counts = {str(c): int(n) for c, n in zip(classes, raw_counts, strict=True)}
+        low_sample = [k for k, v in counts.items() if v < 10]
+        folds = int(min(5, raw_counts.min()))
+        if folds >= 2:
+            cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed)
+            y_pred = cross_val_predict(self.model, self.train_X, self.train_y, cv=cv)
+            method = f"{folds}-Fold Stratified CV"
+        else:
+            y_pred = self.model.predict(self.train_X)
+            method = "Resubstitution (too few samples per class for CV)"
+        cm = confusion_matrix(self.train_y, y_pred, labels=class_list)
+        prec, rec, f1, sup = precision_recall_fscore_support(self.train_y, y_pred, labels=class_list, zero_division=0)
+        per_class = [
+            {
+                "class": name,
+                "precision": float(p),
+                "recall": float(r),
+                "f1": float(f),
+                "support": int(s),
+            }
+            for name, p, r, f, s in zip(class_list, prec, rec, f1, sup, strict=True)
+        ]
+        return {
+            "classes": class_list,
+            "confusion_matrix": cm,
+            "per_class": per_class,
+            "overall_accuracy": float((self.train_y == y_pred).mean()) if len(self.train_y) else self.cv_accuracy_,
+            "class_counts": counts,
+            "low_sample_classes": low_sample,
+            "evaluation_method": method,
+        }
 
     def predict(self, cells: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
         """Returns (state array, confidence array)."""

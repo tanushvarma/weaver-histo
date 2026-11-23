@@ -13,6 +13,9 @@ build/
 .env
 .ipynb_checkpoints/
 
+# Local persisted runs, models and user corrections
+.weaver_histo_data/
+
 # Trained models (re-created by teaching the app); keep the folder itself
 models/*
 !models/.gitkeep
@@ -34,3 +37,9 @@ results/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Local agent tooling (not part of the project)
+CLAUDE.md
+AGENTS.md
+docs/agents/
+.scratch/

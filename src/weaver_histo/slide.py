@@ -60,6 +60,10 @@ class SectionResult:
     summary: dict
     cells: pd.DataFrame
     notes: list = field(default_factory=list)
+    density: np.ndarray | None = None  # local nuclei per mm2 on the coarse grid (sampled tissue only)
+    profile: pd.DataFrame | None = None  # density and pyknosis by distance from the hydrogel edge
+    capsule: np.ndarray | None = None  # fibrotic capsule mask at region scale
+    capsule_thickness: np.ndarray | None = None  # local capsule thickness samples (µm) along skeleton
 
 
 @dataclass
@@ -95,10 +99,10 @@ def _proxy_nuclei(signal, tissue, floor, scale, s):
     return (sm > thr) & tissue
 
 
-def _region_masks(roi, s, sp: SlideParams, region_model, notes):
+def _region_masks(roi, s, sp: SlideParams, region_model, notes, white_ref=None):
     p = sp.params
     tissue, tissue_thr = segment.tissue_mask(roi, p.tissue_threshold, s)
-    sig, second, matrix_sig, floor = stains.separate(roi, sp.stain, p.tri_blue_rgb, p.tri_red_rgb)
+    sig, second, matrix_sig, floor = stains.separate(roi, sp.stain, p.tri_blue_rgb, p.tri_red_rgb, white_ref=white_ref)
     nuc = _proxy_nuclei(sig, tissue, floor, p.nuclei_thresh_scale, s)
 
     matrix_thr, source = None, "auto"
@@ -180,15 +184,15 @@ def _read_tile(reader: SlideReader, tile, sp: SlideParams):
     return reader.read_um(tx - m, ty - m, w + 2 * m, h + 2 * m, sp.analysis_um_per_px)
 
 
-def _calibrate_nuclei_threshold(tile_imgs, tissue_thr, sp: SlideParams) -> float:
+def _calibrate_nuclei_threshold(tile_imgs, tissue_thr, sp: SlideParams, white_ref=None) -> float:
     # One cutoff for the whole slide: Otsu on nuclear signal pooled from sample tiles.
     p = sp.params
     s = sp.analysis_um_per_px
     sigma = max(0.5, 1.0 / s)
-    pool, floor = [], 0.3
+    pool, floor = [], 0.18 if sp.stain == "he" else 0.28
     rng = np.random.default_rng(sp.seed)
     for rgb in tile_imgs:
-        sig, _, _, floor = stains.separate(rgb, sp.stain, p.tri_blue_rgb, p.tri_red_rgb)
+        sig, _, _, floor = stains.separate(rgb, sp.stain, p.tri_blue_rgb, p.tri_red_rgb, white_ref=white_ref)
         tissue, _ = segment.tissue_mask(rgb, tissue_thr, s)
         sm = ndi.gaussian_filter(sig, sigma)
         v = sm[tissue]
@@ -205,16 +209,25 @@ def _calibrate_nuclei_threshold(tile_imgs, tissue_thr, sp: SlideParams) -> float
     return max(otsu * p.nuclei_thresh_scale, floor)
 
 
-def _analyze_tile(rgb, tile, sp: SlideParams, tissue_thr, nuc_thr):
+def _analyze_tile(rgb, tile, sp: SlideParams, tissue_thr, nuc_thr, white_ref=None):
     # Returns (cells with slide-micron centres, core tissue area in um2).
     p = sp.params
     s = sp.analysis_um_per_px
     tx, ty, w, h = tile
     m_px = _px(sp.margin_um, s)
-    sig, _, _, floor = stains.separate(rgb, sp.stain, p.tri_blue_rgb, p.tri_red_rgb)
+    sig, _, _, floor = stains.separate(rgb, sp.stain, p.tri_blue_rgb, p.tri_red_rgb, white_ref=white_ref)
     tissue, _ = segment.tissue_mask(rgb, tissue_thr, s)
     labels, _ = segment.segment_nuclei(
-        sig, tissue, 1.0, floor, s, p.min_object_um2, split=True, split_h_um=p.nucleus_split_h_um, threshold=nuc_thr
+        sig,
+        tissue,
+        1.0,
+        floor,
+        s,
+        p.min_object_um2,
+        max_object_um2=p.max_object_um2,
+        split=True,
+        split_h_um=p.nucleus_split_h_um,
+        threshold=nuc_thr,
     )
     cells = metrics.nucleus_table(labels, sig)
     cw, ch = _px(w, s), _px(h, s)
@@ -247,6 +260,9 @@ def analyze_slide(
     if not sections:
         raise ValueError("No tissue sections found on the overview. Check the stain choice, or crop to the tissue.")
     s_an = sp.analysis_um_per_px
+    # One optical-density white for the whole slide, measured on the glass of the overview: every
+    # tile is cut with one nuclei threshold, so every tile must use the same intensity scale.
+    white_ref, white_src = stains.white_reference_info(ov)
 
     plans = []
     for k, sec in enumerate(sections):
@@ -267,10 +283,21 @@ def analyze_slide(
                 f"instead of the model's {region_model.um_per_px:.2f}; accuracy may drop."
             )
         roi_rgb = reader.read_um(roi[0], roi[1], roi[2] - roi[0], roi[3] - roi[1], s_r)
-        masks = _region_masks(roi_rgb, s_r, sp, region_model, sec_notes)
+        masks = _region_masks(roi_rgb, s_r, sp, region_model, sec_notes, white_ref=white_ref)
         tiles, n_total = _select_tiles(roi, s_r, masks["tissue"], sp, sec.id)
         plans.append(
-            dict(sec=sec, roi=roi, s_r=s_r, rgb=roi_rgb, masks=masks, tiles=tiles, n_total=n_total, notes=sec_notes)
+            dict(
+                sec=sec,
+                roi=roi,
+                s_r=s_r,
+                rgb=roi_rgb,
+                masks=masks,
+                tiles=tiles,
+                n_total=n_total,
+                notes=sec_notes,
+                white_ref=white_ref,
+                white_src=white_src,
+            )
         )
 
     prog(0.2, "Calibrating the nuclei threshold...")
@@ -282,7 +309,7 @@ def analyze_slide(
                 cache[(pi, ti)] = rgb
                 cal_imgs.append(rgb)
     tissue_thr = float(np.median([pl["masks"]["tissue_thr"] for pl in plans]))
-    nuc_thr = _calibrate_nuclei_threshold(cal_imgs, tissue_thr, sp)
+    nuc_thr = _calibrate_nuclei_threshold(cal_imgs, tissue_thr, sp, white_ref=white_ref)
     del cal_imgs
 
     total_tiles = max(1, sum(len(pl["tiles"]) for pl in plans))
@@ -294,7 +321,7 @@ def analyze_slide(
             rgb = cache.pop((pi, ti), None)
             if rgb is None:
                 rgb = _read_tile(reader, tile, sp)
-            cells, a = _analyze_tile(rgb, tile, sp, tissue_thr, nuc_thr)
+            cells, a = _analyze_tile(rgb, tile, sp, tissue_thr, nuc_thr, white_ref=white_ref)
             cells["tile"] = ti
             tables.append(cells)
             core_area += a
@@ -367,16 +394,28 @@ def _finish_section(sec: Section, pl, cells: pd.DataFrame, ref, sp: SlideParams,
     sampled_tissue_um2 = float(tissue_eff.sum()) * s_r * s_r
 
     signed = metrics.signed_distance(matrix)
+    capsule = None
+    capsule_thickness = None
+    if collagen is not None and signed is not None and matrix.any():
+        cap_mask, cap_thk = metrics.capsule_mask_and_thickness(collagen, matrix, signed, s_r, p.capsule_search_um)
+        if cap_mask.any():
+            capsule = cap_mask
+            capsule_thickness = cap_thk
+
     if len(cells):
         if signed is not None:
-            d_px = metrics.sample_at(signed, (cells["y_um"] - roi[1]) / s_r, (cells["x_um"] - roi[0]) / s_r)
+            cy_r = (cells["y_um"] - roi[1]) / s_r
+            cx_r = (cells["x_um"] - roi[0]) / s_r
+            d_px = metrics.sample_at(signed, cy_r, cx_r)
             cells["dist_to_matrix_edge_px"] = d_px
             cells["region"] = np.where(d_px < 0, "inside_matrix", "outside")
+            cells["zone"] = metrics.assign_anatomical_zones(cy_r, cx_r, matrix, capsule)
         else:
             cells["dist_to_matrix_edge_px"] = np.nan
             cells["region"] = "no_matrix"
+            cells["zone"] = "no_matrix"
     else:
-        cells["dist_to_matrix_edge_px"], cells["region"] = [], []
+        cells["dist_to_matrix_edge_px"], cells["region"], cells["zone"] = [], [], []
 
     out = pd.DataFrame(
         {
@@ -384,6 +423,7 @@ def _finish_section(sec: Section, pl, cells: pd.DataFrame, ref, sp: SlideParams,
             "tile": cells.get("tile", pd.Series(dtype=int)).to_numpy(),
             "state": cells["state"].to_numpy(),
             "region": cells["region"].to_numpy(),
+            "zone": cells["zone"].to_numpy(),
             "x_um": cells["x_um"].to_numpy(),
             "y_um": cells["y_um"].to_numpy(),
             "dist_to_matrix_edge_um": cells["dist_to_matrix_edge_px"].to_numpy(float) * s_r,
@@ -413,6 +453,8 @@ def _finish_section(sec: Section, pl, cells: pd.DataFrame, ref, sp: SlideParams,
         "analysis_um_per_px": s_an,
         "region_um_per_px": s_r,
         "matrix_source": m["matrix_source"],
+        "white_reference": pl.get("white_src", "default"),
+        "white_reference_rgb": "/".join(f"{v:.0f}" for v in pl.get("white_ref", stains.DEFAULT_WHITE)),
         "tissue_threshold": m["tissue_thr"],
         "matrix_threshold": m["matrix_thr"] if m["matrix_thr"] is not None else float("nan"),
         "roi_x_um": roi[0],
@@ -449,14 +491,45 @@ def _finish_section(sec: Section, pl, cells: pd.DataFrame, ref, sp: SlideParams,
                 cells, signed, tissue_eff, matrix_eff, s_r, U, p.outside_shells_um, p.inside_shells_um
             )
         )
+        capsule_eff = (capsule & sampled) if capsule is not None else None
+        S.update(metrics.zone_densities(out["zone"], out["state"], tissue_eff, matrix_eff, capsule_eff, s_r, U))
     if signed is not None:
         S.update(metrics.construct_geometry(matrix, s_r, U))
         S["matrix_area_pct_of_tissue"] = 100 * float(matrix.sum()) / max(1, int(tissue.sum()))
     if sp.stain == "trichrome":
         S["collagen_threshold"] = m["collagen_thr"]
-        S.update(metrics.capsule_metrics(collagen, matrix, signed, tissue, s_r, U, p.capsule_search_um))
+        S.update(
+            metrics.capsule_metrics(
+                collagen,
+                matrix,
+                signed,
+                tissue,
+                s_r,
+                U,
+                p.capsule_search_um,
+                precomputed=None if capsule is None else (capsule, capsule_thickness),
+            )
+        )
     ce, nn = metrics.clark_evans(out["y_um"].to_numpy(), out["x_um"].to_numpy(), sampled_tissue_um2)
     S["clark_evans_R"], S["nn_distance_mean_um"] = ce, (nn if np.isfinite(nn) else float("nan"))
+
+    whole = out[out["state"] != "fragment"]
+    density = metrics.local_density(
+        (whole["y_um"] - roi[1]) / s_r, (whole["x_um"] - roi[0]) / s_r, tissue_eff, s_r, p.density_sigma_um or 50.0
+    )
+    S.update(metrics.density_stats(density, "per_mm2"))
+    profile = None
+    if signed is not None and len(out):
+        profile = metrics.distance_profile(
+            cells["dist_to_matrix_edge_px"],
+            out["state"],
+            signed,
+            tissue_eff,
+            s_r,
+            U,
+            p.profile_step_um,
+            p.profile_max_um,
+        )
 
     if len(pl["tiles"]) < pl["n_total"]:
         notes.append(
@@ -476,4 +549,8 @@ def _finish_section(sec: Section, pl, cells: pd.DataFrame, ref, sp: SlideParams,
         summary=S,
         cells=out,
         notes=notes,
+        density=density,
+        profile=profile,
+        capsule=capsule,
+        capsule_thickness=capsule_thickness,
     )

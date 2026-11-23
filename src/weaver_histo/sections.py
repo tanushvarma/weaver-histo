@@ -60,7 +60,10 @@ def find_sections(
     """Detect tissue sections, sorted left-to-right then top-to-bottom."""
     # merge_frac is the gap, as a fraction of the long side, bridged so lacy tissue stays one section.
     long_side = max(rgb.shape[:2])
+    from .focus import slide_area  # local import: focus imports this module
+
     m = tissue_colour_mask(rgb, min_sat=min_sat, stain=stain)
+    m &= slide_area(rgb)[0]  # drop the label panel and scanner frame when the overview shows them
     m = ndi.binary_opening(m, structure=morphology.disk(1))  # drop single-pixel colour noise
     r = max(2, int(round(merge_frac * long_side)))
     merged = ndi.binary_closing(np.pad(m, r), structure=morphology.disk(r))[r:-r, r:-r]
