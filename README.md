@@ -20,6 +20,17 @@ pip install --only-binary=:all: -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
 
+## Setup (macOS / Linux)
+
+```bash
+cd <this folder>
+python3 -m venv .venv             # any 64-bit Python 3.11+ works
+source .venv/bin/activate
+python -m pip install -U pip
+pip install --only-binary=:all: -r requirements.txt
+streamlit run app/streamlit_app.py
+```
+
 ## Using it: whole-slide mode
 
 1. Choose **Whole slide**, paste the full path to the .vsi (or large image) and press **Open slide**.
@@ -60,10 +71,12 @@ but do not prove apoptosis vs necrosis; confirm with TUNEL or cleaved caspase-3.
 
 ## Tests
 
-```powershell
+```bash
 pip install -r requirements-dev.txt
 python -m pytest tests -q
 ```
+
+The full suite takes about 9 minutes and up to ~2.7 GB of RAM on a laptop.
 
 The tests use synthetic slides with known ground truth (planted nuclei of each
 state, a spiral hydrogel, a collagen capsule) and check counts, matrix overlap,
