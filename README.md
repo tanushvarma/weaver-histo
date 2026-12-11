@@ -7,6 +7,8 @@ with overlays and CSV export. Two small machine-learning models learn from *your
 (hydrogel vs host tissue vs glass, and nucleus state) and improve as you teach them. No HistomicsTK, Docker or C++ build tools needed:
 everything runs on NumPy / SciPy / scikit-image.
 
+> Developed in the Weaver Lab at Arizona State University. No license is granted yet; contact me before reusing the code.
+
 ## Setup (Windows PowerShell)
 
 ```powershell
