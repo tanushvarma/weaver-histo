@@ -4,11 +4,13 @@
 
 [![CI](https://github.com/tanushvarma/weaver-histo/actions/workflows/ci.yml/badge.svg)](https://github.com/tanushvarma/weaver-histo/actions/workflows/ci.yml) ![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue) ![Streamlit](https://img.shields.io/badge/UI-Streamlit%20%2B%20Plotly-FF4B4B)
 
+> Developed in the Weaver Lab at Arizona State University. No license is granted yet; contact me before reusing the code.
+
 ---
 
-## Live Interactive Web App & Visual Highlights
+## Interactive App & Visual Highlights
 
-> **1-Click Portfolio Demo Mode:** Launch the app and click **Load Demo Implant Slide** (Masson's Trichrome or H&E) to immediately explore every KPI card, calibrated histology overlay, interactive Plotly chart, filterable data table, and QuPath-compatible export — no local whole-slide files required.
+> **1-Click Demo Mode:** Launch the app and click **Load Demo Implant Slide** (Masson's Trichrome or H&E) to immediately explore every KPI card, calibrated histology overlay, interactive Plotly chart, filterable data table, and QuPath-compatible export — no local whole-slide files required.
 
 ### Executive KPIs, Context Banner & Key Biological Findings
 ![Executive KPI strip, Slide Context Banner, and plain-language Key Biological Findings](docs/images/02_executive_kpis_overlay.png)
@@ -130,6 +132,8 @@ pip install -e ".[app,dev]"
 ruff check src/ app/ tests/
 pytest -m "not slow" -v
 ```
+
+The full suite (including slow whole-slide tests) takes about 9 minutes and up to ~2.7 GB of RAM.
 
 ---
 
